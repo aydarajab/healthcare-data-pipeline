@@ -1,0 +1,60 @@
+version: 2
+
+sources:
+  - name: raw
+    schema: raw
+    description: "Raw tables ingested from synthetic source CSVs."
+    tables:
+      - name: patients
+        description: "Raw patient demographic records."
+        columns:
+          - name: patient_id
+            description: "Unique patient identifier (UUID)."
+            tests:
+              - unique
+              - not_null
+          - name: date_of_birth
+            tests:
+              - not_null
+          - name: gender
+            tests:
+              - accepted_values:
+                  values: ['M', 'F', 'Other', 'Unknown']
+
+      - name: encounters
+        description: "Raw clinical encounter records."
+        columns:
+          - name: encounter_id
+            description: "Unique encounter identifier (UUID)."
+            tests:
+              - unique
+              - not_null
+          - name: patient_id
+            tests:
+              - not_null
+              - relationships:
+                  to: source('raw', 'patients')
+                  field: patient_id
+          - name: encounter_type
+            tests:
+              - accepted_values:
+                  values: ['inpatient', 'outpatient', 'emergency', 'telehealth', 'preventive']
+
+      - name: diagnoses
+        description: "Raw diagnosis records, one row per diagnosis per encounter."
+        columns:
+          - name: diagnosis_id
+            description: "Unique diagnosis identifier (UUID)."
+            tests:
+              - unique
+              - not_null
+          - name: encounter_id
+            tests:
+              - not_null
+              - relationships:
+                  to: source('raw', 'encounters')
+                  field: encounter_id
+          - name: severity
+            tests:
+              - accepted_values:
+                  values: ['mild', 'moderate', 'severe']

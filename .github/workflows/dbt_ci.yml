@@ -1,0 +1,98 @@
+name: dbt CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+
+jobs:
+  dbt-ci:
+    name: Lint, Compile & Test dbt Models
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_DB: healthcare
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Cache pip dependencies
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-${{ hashFiles('requirements.txt') }}
+
+      - name: Install dependencies
+        run: |
+          pip install --upgrade pip
+          pip install dbt-core dbt-postgres pandas psycopg2-binary python-dotenv
+
+      - name: Generate synthetic data & seed DB
+        env:
+          DB_HOST: localhost
+          DB_PORT: 5432
+          DB_NAME: healthcare
+          DB_USER: postgres
+          DB_PASSWORD: postgres
+        run: |
+          python scripts/setup_db.py
+          python ingestion/generate_data.py
+          python ingestion/ingest_patients.py
+          python ingestion/ingest_encounters.py
+          python ingestion/ingest_diagnoses.py
+
+      - name: dbt compile
+        working-directory: dbt_project
+        env:
+          DB_HOST: localhost
+          DB_PORT: 5432
+          DB_NAME: healthcare
+          DB_USER: postgres
+          DB_PASSWORD: postgres
+        run: dbt compile --profiles-dir . --target dev
+
+      - name: dbt run
+        working-directory: dbt_project
+        env:
+          DB_HOST: localhost
+          DB_PORT: 5432
+          DB_NAME: healthcare
+          DB_USER: postgres
+          DB_PASSWORD: postgres
+        run: dbt run --profiles-dir . --target dev
+
+      - name: dbt test
+        working-directory: dbt_project
+        env:
+          DB_HOST: localhost
+          DB_PORT: 5432
+          DB_NAME: healthcare
+          DB_USER: postgres
+          DB_PASSWORD: postgres
+        run: dbt test --profiles-dir . --target dev
+
+      - name: Upload dbt artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dbt-artifacts
+          path: dbt_project/target/
